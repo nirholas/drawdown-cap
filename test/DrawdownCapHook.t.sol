@@ -167,4 +167,47 @@ contract DrawdownCapHookTest is ForgeTest {
             assertGe(tick, hook.limitTick(poolId), "the pool went below its limit");
         }
     }
+
+    function test_configure_canBeRepeatedUntilThePoolIsInitialized() public {
+        PoolKey memory fresh = PoolKey(currency0, currency1, 3000, 120, IHooks(address(hook)));
+        PoolId freshId = fresh.toId();
+
+        hook.configure(fresh, DrawdownCapHook.Config(100, 60));
+        hook.configure(fresh, DrawdownCapHook.Config(900, 7200));
+
+        (uint24 maxFall, uint32 epochSeconds) = hook.configOf(freshId);
+        assertEq(maxFall, 900);
+        assertEq(epochSeconds, 7200);
+
+        manager.initialize(fresh, SQRT_PRICE_1_1);
+        vm.expectRevert(PoolConfigurable.PoolAlreadyInitialized.selector);
+        hook.configure(fresh, DrawdownCapHook.Config(100, 60));
+    }
+
+    function test_limitTickOnAnInitializedTick_needsAPriceLimitOneWeiAboveIt() public {
+        // An LP position whose lower tick is exactly the limit tick (420 is a multiple of the tick spacing).
+        PoolKey memory edge = PoolKey(currency0, currency1, 500, 60, IHooks(address(hook)));
+        PoolId edgeId = edge.toId();
+        hook.configure(edge, DrawdownCapHook.Config(420, EPOCH));
+        manager.initialize(edge, SQRT_PRICE_1_1);
+        modifyLiquidityRouter.modifyLiquidity(edge, ModifyLiquidityParams(-30000, 30000, 1e19, bytes32(0)), ZERO_BYTES);
+        modifyLiquidityRouter.modifyLiquidity(edge, ModifyLiquidityParams(-420, 420, 1e19, bytes32(0)), ZERO_BYTES);
+
+        uint160 limit = hook.sqrtPriceLimitDownX96(edgeId);
+        PoolSwapTest.TestSettings memory settings = PoolSwapTest.TestSettings({takeClaims: false, settleUsingBurn: false});
+
+        // A sell carrying exactly the limit price runs into the initialized tick, crosses it, and the pool's tick
+        // becomes limit - 1, so the backstop reverts the fill the price limit was meant to allow.
+        vm.expectRevert();
+        swapRouter.swap(
+            edge, SwapParams({zeroForOne: true, amountSpecified: -6e18, sqrtPriceLimitX96: limit}), settings, ZERO_BYTES
+        );
+
+        // One wei above the limit stops the swap inside the limit tick instead of on its boundary.
+        swapRouter.swap(
+            edge, SwapParams({zeroForOne: true, amountSpecified: -6e18, sqrtPriceLimitX96: limit + 1}), settings, ZERO_BYTES
+        );
+        (, int24 tick,,) = manager.getSlot0(edgeId);
+        assertEq(tick, hook.limitTick(edgeId), "the pool stopped on its limit tick");
+    }
 }
