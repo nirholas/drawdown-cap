@@ -3,8 +3,8 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>DrawdownCap: A limit down. The pool may not fall more than a fixed distance below where the current epoch opened, and the limit resets on a schedule rather than on anyone's say-so</title>
-<meta name="description" content="A limit down. The pool may not fall more than a fixed distance below where the current epoch opened, and the limit resets on a schedule rather than on anyone's say-so.">
+<title>DrawdownCap: Uniswap v4 hook that sets a limit down on a pool</title>
+<meta name="description" content="DrawdownCap is a Uniswap v4 hook that sets a limit down: within each epoch a pool's price may not fall more than a set number of ticks below the epoch's open. Sells carry the cap as a price limit. No oracle, unaudited.">
 <link rel="canonical" href="https://drawdown-cap.pages.dev/">
 <meta name="robots" content="index, follow, max-image-preview:large">
 <meta name="theme-color" content="#07080b">
@@ -12,20 +12,20 @@
 <meta property="og:type" content="website">
 <meta property="og:site_name" content="DrawdownCap">
 <meta property="og:title" content="DrawdownCap">
-<meta property="og:description" content="A limit down. The pool may not fall more than a fixed distance below where the current epoch opened, and the limit resets on a schedule rather than on anyone's say-so.">
+<meta property="og:description" content="DrawdownCap is a Uniswap v4 hook that sets a limit down: within each epoch a pool's price may not fall more than a set number of ticks below the epoch's open. Sells carry the cap as a price limit. No oracle, unaudited.">
 <meta property="og:url" content="https://drawdown-cap.pages.dev/">
 <meta property="og:image" content="https://drawdown-cap.pages.dev/og.png">
 <meta property="og:image:width" content="1200">
 <meta property="og:image:height" content="630">
 <meta name="twitter:card" content="summary_large_image">
 <meta name="twitter:title" content="DrawdownCap">
-<meta name="twitter:description" content="A limit down. The pool may not fall more than a fixed distance below where the current epoch opened, and the limit resets on a schedule rather than on anyone's say-so.">
+<meta name="twitter:description" content="DrawdownCap is a Uniswap v4 hook that sets a limit down: within each epoch a pool's price may not fall more than a set number of ticks below the epoch's open. Sells carry the cap as a price limit. No oracle, unaudited.">
 <meta name="twitter:image" content="https://drawdown-cap.pages.dev/og.png">
 
 <link rel="stylesheet" href="/assets/site.css">
 <link rel="alternate" type="text/plain" title="For language models" href="/llms.txt">
 <script type="importmap">{"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js"}}</script>
-<script type="application/ld+json">{"@context":"https://schema.org","@type":"SoftwareSourceCode","name":"DrawdownCap","description":"A limit down. The pool may not fall more than a fixed distance below where the current epoch opened, and the limit resets on a schedule rather than on anyone's say-so.","url":"https://drawdown-cap.pages.dev","codeRepository":"https://github.com/nirholas/drawdown-cap","programmingLanguage":"Solidity","runtimePlatform":"Ethereum Virtual Machine","license":"https://www.apache.org/licenses/LICENSE-2.0","keywords":"risk, circuit-breaker, oracle-free, no-admin","isPartOf":{"@type":"WebSite","name":"HookForge","url":"https://hookforge.pages.dev"}}</script>
+<script type="application/ld+json">{"@context":"https://schema.org","@type":"SoftwareSourceCode","name":"DrawdownCap","description":"DrawdownCap is a Uniswap v4 hook that sets a limit down: within each epoch a pool's price may not fall more than a set number of ticks below the epoch's open. Sells carry the cap as a price limit. No oracle, unaudited.","url":"https://drawdown-cap.pages.dev","codeRepository":"https://github.com/nirholas/drawdown-cap","programmingLanguage":"Solidity","runtimePlatform":"Ethereum Virtual Machine","license":"https://www.apache.org/licenses/LICENSE-2.0","keywords":"risk, circuit-breaker, oracle-free, no-admin","isPartOf":{"@type":"WebSite","name":"HookForge","url":"https://hookforge.pages.dev"}}</script>
 </head>
 <body>
 <a class="skip" href="#main">Skip to content</a>
@@ -72,25 +72,32 @@
 
   <section class="shell">
     <h2 id="how">How it works</h2>
-      <p>{CircuitBreakerHook} is symmetric and reactive: a violent move in either direction halts the pool, then the halt clears. This is the other shape, and it is the one commodity and equity venues actually use. It is asymmetric, because a collapse and a rally are not the same event for the people holding the asset.</p>
-      <p>It is a hard cap rather than a trigger, so the fall never happens rather than being noticed after it did. And it resets on a clock, so everyone can see in advance when selling reopens and at what level. allowed while openTick - tick &lt;= maxFallTicks, where openTick is the tick at the start of the epoch Buying is never restricted.</p>
-      <p>A pool at its limit can still be bid up, and doing so does not raise the limit for that epoch, because the reference is the epoch's opening price and not a running high. When the epoch rolls, the pool takes its current price as the new opening and gets a fresh allowance. As with {RatchetFloorHook}, the cap is expressed as a price a router can trade into: {sqrtPriceLimitDownX96} returns the value to pass as a swap's `sqrtPriceLimitX96`, so a seller fills as far as the cap allows and stops there.</p>
-      <p>The `afterSwap` revert is the backstop for callers that pass no limit. Liquidity operations are never blocked, so nobody is trapped by a limit-down epoch. One tick is one basis point to within rounding, so `maxFallTicks = 1000` is a ten percent daily limit.</p>
+    <p><code>CircuitBreakerHook</code> in the same catalogue is symmetric and reactive: a violent move in either direction halts the pool, then the halt clears. This hook is the other shape, and it is the one commodity and equity venues actually use. It is asymmetric, because a collapse and a rally are not the same event for the people holding the asset. It is a hard cap rather than a trigger, so the fall is refused instead of being noticed after it happened. And it resets on a clock, so everyone can see in advance when selling reopens and at what level.</p>
+    <pre><code>allowed while  openTick - tick &lt;= maxFallTicks,  where openTick is the tick at the start of the epoch</code></pre>
+    <p>Buying is never restricted. A pool at its limit can still be bid up, and doing so does not raise the limit for that epoch, because the reference is the epoch's opening price and not a running high. When the epoch rolls, the pool takes its current price as the new opening and gets a fresh allowance.</p>
+    <p>The cap is expressed as a price a router can trade into. <code>sqrtPriceLimitDownX96(id)</code> returns the value to pass as a swap's <code>sqrtPriceLimitX96</code>, so a seller fills as far as the cap allows and stops there. The <code>afterSwap</code> revert is the backstop for callers that pass no limit: their whole swap reverts. Liquidity operations are never blocked. One tick is one basis point to within rounding, so <code>maxFallTicks = 1000</code> allows a fall of about 9.5% from the epoch's opening price.</p>
+    <ul>
+      <li><strong>Epochs start on swaps, not on a calendar.</strong> An epoch rolls inside the first swap that arrives after <code>epochSeconds</code> have passed, so a pool nobody trades keeps its old epoch.</li>
+      <li><strong>A new epoch opens wherever the pool is.</strong> The cap defers a decline, it does not stop one.</li>
+      <li><strong>The cap is on currency0's price.</strong> Selling currency0 is what it restricts. Currency order follows token addresses.</li>
+      <li><strong>The limit tick is allowed, one tick below it is not.</strong> If liquidity is initialized exactly on the limit tick, a swap carrying exactly <code>sqrtPriceLimitDownX96</code> still reverts. Pass that value plus one.</li>
+    </ul>
 
     <div class="callout callout--prior"><h3>Prior art</h3><p>Trading halts and price bands are standard on regulated venues and absent on-chain, where the closest equivalents are governance pause switches and oracle-deviation guards. Hook implementations of trading hours exist. A scheduled, asymmetric, self-resetting limit down with no privileged role does not.</p></div>
     <div class="callout callout--warn"><h3>Where it does not help</h3><p>A limit down does not stop a decline, it defers one. If the market has genuinely repriced, the pool reopens each epoch and falls again, one limit at a time, and in the meantime the gap between the pool and the real price is an arbitrage that grows. It buys holders time to react, which is worth something, and it costs liquidity providers the trades they would rather have made, which is not free.</p></div>
 
     <h2 id="using">Using it</h2>
+    <p>Deploy the hook with the chain's v4 <code>PoolManager</code> as its only constructor argument. <code>configure</code> is locked only by pool initialization, so call it and <code>initialize</code> in the same transaction. Sellers should pass <code>sqrtPriceLimitDownX96(poolId)</code> as their price limit.</p>
     <p>
       Uniswap v4 removed <code>hookData</code> from <code>initialize</code>, so per-pool parameters arrive out of band.
-      Fix them for a pool key whose pool does not exist yet, then initialize. Nobody can change them afterwards,
-      including you.
+      Fix them for a pool key whose pool does not exist yet, then initialize. Once the pool exists they cannot
+      change. Before that, anyone can call <code>configure</code> again, so do both in one transaction.
     </p>
     <pre><code>hook.configure(
     key,
     DrawdownCapHook.Config({
-        maxFallTicks: /* uint24 */ 0,
-        epochSeconds: /* uint32 */ 0
+        maxFallTicks: 1_000,   // about 9.5% below the epoch's opening price
+        epochSeconds: 86_400   // a daily limit
     })
 );
 
@@ -103,18 +110,6 @@ poolManager.initialize(key, startingSqrtPriceX96);</code></pre>
         <tbody><tr><td><code>maxFallTicks</code></td><td><code>uint24</code></td><td>ticks</td></tr>
           <tr><td><code>epochSeconds</code></td><td><code>uint32</code></td><td>seconds</td></tr></tbody>
       </table>
-
-    <h3>From TypeScript</h3>
-    <pre><code>npm i @hookforge/sdk
-
-import {getHook, hookAddress, poolKeyFor} from "@hookforge/sdk";
-
-const hook = getHook("drawdown-cap");
-const key  = poolKeyFor({
-  hook: hookAddress("drawdown-cap", 8453),   // Base
-  currencyA: USDC, currencyB: WETH,
-  tickSpacing: 60,
-});</code></pre>
 
     <h2>What it reverts with</h2>
     <table>
