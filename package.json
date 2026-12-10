@@ -2,7 +2,7 @@
   "name": "drawdown-cap",
   "version": "1.0.0",
   "private": true,
-  "description": "A limit down. The pool may not fall more than a fixed distance below where the current epoch opened, and the limit resets on a schedule rather than on anyone's say-so.",
+  "description": "DrawdownCap is a Uniswap v4 hook that sets a limit down: within each epoch a pool's price may not fall more than a set number of ticks below the epoch's open. No oracle, no admin, unaudited.",
   "license": "Apache-2.0",
   "repository": {
     "type": "git",
@@ -13,17 +13,22 @@
     "uniswap",
     "uniswap-v4",
     "uniswap-hooks",
+    "solidity",
+    "foundry",
     "defi",
     "amm",
-    "solidity",
-    "risk",
+    "price-limit",
+    "limit-down",
     "circuit-breaker",
-    "oracle-free",
-    "no-admin"
+    "risk-management",
+    "oracle-free"
   ],
   "scripts": {
     "build": "node web/build.mjs",
     "contracts:build": "forge build",
     "contracts:test": "forge test"
+  },
+  "bugs": {
+    "url": "https://github.com/nirholas/drawdown-cap/issues"
   }
 }

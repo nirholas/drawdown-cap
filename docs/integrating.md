@@ -2,6 +2,8 @@
 
 ## From Solidity
 
+The hook's constructor takes the chain's v4 `PoolManager`; the contract must sit at an address with the `0x10c0` permission bits (see [deploying](deploying.md)). Sellers should pass `hook.sqrtPriceLimitDownX96(poolId)` as the swap's `sqrtPriceLimitX96`.
+
 ```solidity
 import {DrawdownCapHook} from "drawdown-cap/src/hooks/DrawdownCapHook.sol";
 import {PoolKey} from "@uniswap/v4-core/src/types/PoolKey.sol";
@@ -14,24 +16,9 @@ PoolKey memory key = PoolKey({
     hooks: IHooks(address(hook))
 });
 
-hook.configure(key, DrawdownCapHook.Config({ /* see the README */ }));
+// configure and initialize in the same transaction: configure is only locked by initialization
+hook.configure(key, DrawdownCapHook.Config({ maxFallTicks: 1_000, epochSeconds: 86_400 }));
 poolManager.initialize(key, startingSqrtPriceX96);
-```
-
-## From TypeScript
-
-```ts
-import {getHook, hookAddress, poolKeyFor, poolId} from "@hookforge/sdk";
-
-const hook = getHook("drawdown-cap");
-const address = hookAddress("drawdown-cap", 8453);              // Base
-const key = poolKeyFor({
-  hook: address,
-  currencyA: USDC,
-  currencyB: WETH,
-  tickSpacing: 60,
-});
-console.log(poolId(key));
 ```
 
 ## Identifying the hook from an address
@@ -43,17 +30,14 @@ IHookMetadata(hookAddress).hookName();   // "DrawdownCap"
 IHookMetadata(hookAddress).specURI();    // points at hook.json
 ```
 
-The permission bits are in the address itself, so a caller can also decode what the hook participates in with no call at all:
-
-```ts
-import {permissionsOf} from "@hookforge/sdk";
-permissionsOf(address);
-```
+The permission bits are in the address itself: the low fourteen bits of the hook address are the callbacks it implements, so a caller can read them with no call at all.
 
 ## Things that will bite you
 
 - **Configure before you initialize.** The parameters are fixed for the pool's lifetime, and a pool the hook was never configured for cannot be created at all.
-- **Anyone can configure a key that has no pool yet.** If someone front-runs your configuration with terms you did not want, pick a different `tickSpacing` and configure that instead. It is a different pool id and it costs them their gas.
+- **Anyone can configure a key that has no pool yet, and the last call wins.** Until the pool is initialized, `configure` can be called again by anyone. Configure and initialize in one transaction. If someone configured your key with terms you did not want, pick a different `tickSpacing` and configure that instead. It is a different pool id and it costs them their gas.
+- **Epochs roll on swaps.** The reset is due `epochSeconds` after the epoch opened but only takes effect inside the next swap.
+- **A price limit on the limit tick can still revert.** If liquidity is initialized exactly on the limit tick, pass `sqrtPriceLimitDownX96(poolId) + 1`.
 - **Deterministic addresses are not deployments.** An address published before a deploy is where the hook *will* be. There is no code at it until the deploy runs.
 
 More at https://drawdown-cap.pages.dev.
